@@ -1,0 +1,63 @@
+name: Gerar APK
+on:
+  workflow_dispatch:
+  push:
+    paths: ['projeto.zip', '.github/workflows/**']
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: gerar-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      DRIVE_API_KEY: ${{ secrets.DRIVE_API_KEY }}
+      FIREBASE_URL: ${{ secrets.FIREBASE_URL }}
+      PAGINA_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir configuração
+        run: |
+          [ -f projeto.zip ] || { echo "::error::Falta enviar o projeto.zip para o repositório."; exit 1; }
+          [ -n "$DRIVE_API_KEY" ] || { echo "::error::Falta criar o secret DRIVE_API_KEY."; exit 1; }
+          case "$FIREBASE_URL" in
+            https://*) ;;
+            *) echo "::error::O secret FIREBASE_URL está vazio ou não começa com https://"; exit 1 ;;
+          esac
+          unzip -q projeto.zip -d obra
+          python3 -c 'import json,os; open("obra/pagina/config.js","w").write("window.FIREBASE_URL="+json.dumps("".join(os.environ["FIREBASE_URL"].split()))+";")'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Compilar
+        working-directory: obra
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Publicar o APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp obra/app/build/outputs/apk/debug/app-debug.apk cinejunto.apk
+          gh release view app >/dev/null 2>&1 || gh release create app --title "Cine Junto" --notes "Baixe o cinejunto.apk na TV."
+          gh release upload app cinejunto.apk --clobber
+          echo "### APK pronto: https://github.com/$GITHUB_REPOSITORY/releases/download/app/cinejunto.apk" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: obra/pagina
+
+  pagina:
+    needs: apk
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.p.outputs.page_url }}
+    steps:
+      - id: p
+        uses: actions/deploy-pages@v4
