@@ -1,0 +1,45 @@
+name: Gerar legenda
+on:
+  workflow_dispatch:
+    inputs:
+      sala:
+        description: Código da sala (com o vídeo já aberto)
+        required: true
+      idioma:
+        description: Idioma falado no vídeo
+        type: choice
+        default: detectar
+        options: [detectar, coreano, japonês, inglês, português, espanhol]
+      qualidade:
+        description: Qualidade (só muda para coreano e japonês)
+        type: choice
+        default: melhor
+        options: [melhor, mais rápida]
+permissions:
+  contents: read
+
+jobs:
+  legenda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: modelos-${{ inputs.idioma }}-${{ inputs.qualidade }}
+      - name: Preparar
+        run: |
+          unzip -q projeto.zip -d obra
+          [ -f obra/legenda/gerar.py ] || { echo "::error::Envie antes o projeto.zip mais novo."; exit 1; }
+          command -v ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; }
+          pip install -q torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -r obra/legenda/requisitos.txt
+      - name: Gerar a legenda
+        env:
+          DRIVE_API_KEY: ${{ secrets.DRIVE_API_KEY }}
+          FIREBASE_URL: ${{ secrets.FIREBASE_URL }}
+        run: python obra/legenda/gerar.py
